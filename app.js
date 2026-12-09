@@ -75,15 +75,10 @@
     ta.remove();
   }
 
-  let lenisInstance = null;
   function smoothScrollTo(target) {
     const el = typeof target === "string" ? $(target) : target;
     if (!el) return;
-    if (lenisInstance && !isReducedMotion) {
-      lenisInstance.scrollTo(el, { offset: -44, duration: 0.95 });
-    } else {
-      el.scrollIntoView({ behavior: isReducedMotion ? "auto" : "smooth", block: "start" });
-    }
+    el.scrollIntoView({ behavior: isReducedMotion ? "auto" : "smooth", block: "start" });
   }
 
   // =========================================================================
@@ -812,62 +807,50 @@
   });
 
   // =========================================================================
-  // 10. LENIS SMOOTH SCROLL + 2.5D STICKER PARALLAX
+  // 10. ZERO-REFLOW GPU POINTER PARALLAX (NO SCROLL HIJACKING)
   // =========================================================================
   function initMotionAndParallax() {
     if (isReducedMotion || isScreenshotMode) return;
+    if (!window.matchMedia("(pointer: fine)").matches) return;
 
-    if (typeof window.Lenis === "function") {
-      lenisInstance = new window.Lenis({
-        duration: 1.05,
-        smoothWheel: true,
-        wheelMultiplier: 0.95,
-      });
-      function raf(time) {
-        lenisInstance.raf(time);
-        requestAnimationFrame(raf);
-      }
-      requestAnimationFrame(raf);
-    }
-
-    const stickers = $$("[data-parallax]");
+    const stickers = $$("[data-parallax]").map((el) => ({
+      el,
+      depth: parseFloat(el.getAttribute("data-parallax") || "0.15"),
+    }));
     if (!stickers.length) return;
 
-    const finePointer = window.matchMedia("(pointer: fine)").matches;
     let targetX = 0;
     let targetY = 0;
     let curX = 0;
     let curY = 0;
+    let rafId = 0;
 
-    if (finePointer) {
-      window.addEventListener(
-        "pointermove",
-        (e) => {
-          targetX = (e.clientX / window.innerWidth - 0.5) * 2;
-          targetY = (e.clientY / window.innerHeight - 0.5) * 2;
-        },
-        { passive: true }
-      );
-    }
+    function tick() {
+      curX += (targetX - curX) * 0.1;
+      curY += (targetY - curY) * 0.1;
 
-    function tickParallax() {
-      curX += (targetX - curX) * 0.08;
-      curY += (targetY - curY) * 0.08;
-      const scrollY = window.scrollY || 0;
-
-      for (const el of stickers) {
-        const depth = parseFloat(el.getAttribute("data-parallax") || "0.15");
-        const px = finePointer ? curX * depth * 36 : 0;
-        const pyPointer = finePointer ? curY * depth * 28 : 0;
-        const rect = el.getBoundingClientRect();
-        const rel = (rect.top + rect.height * 0.5 - window.innerHeight * 0.5) / window.innerHeight;
-        const pyScroll = Math.max(-24, Math.min(24, rel * depth * 65)) + Math.min(18, scrollY * 0.008 * depth);
-        el.style.setProperty("--px", `${px.toFixed(2)}px`);
-        el.style.setProperty("--py", `${(pyPointer + pyScroll).toFixed(2)}px`);
+      for (let i = 0; i < stickers.length; i++) {
+        const s = stickers[i];
+        s.el.style.setProperty("--px", `${(curX * s.depth * 32).toFixed(1)}px`);
+        s.el.style.setProperty("--py", `${(curY * s.depth * 24).toFixed(1)}px`);
       }
-      requestAnimationFrame(tickParallax);
+
+      if (Math.abs(targetX - curX) > 0.002 || Math.abs(targetY - curY) > 0.002) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+      }
     }
-    requestAnimationFrame(tickParallax);
+
+    window.addEventListener(
+      "pointermove",
+      (e) => {
+        targetX = (e.clientX / window.innerWidth - 0.5) * 2;
+        targetY = (e.clientY / window.innerHeight - 0.5) * 2;
+        if (!rafId) rafId = requestAnimationFrame(tick);
+      },
+      { passive: true }
+    );
   }
 
   // =========================================================================
